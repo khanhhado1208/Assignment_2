@@ -8,6 +8,8 @@ saxpy/saxpy
 *.o
 *.a
 *.so
+logs/
+objs/
 
 # CUDA intermediate files
 *.ptx
