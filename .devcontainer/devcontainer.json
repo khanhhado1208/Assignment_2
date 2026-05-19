@@ -1,0 +1,30 @@
+{
+  "name": "Ubuntu 20.04 With CUDA 12.6.3",
+  "image": "nvidia/cuda:12.6.3-cudnn-devel-ubuntu20.04",
+  "runArgs": ["--gpus", "all"],
+  "postCreateCommand": "apt update && apt install freeglut3-dev -y",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "esbenp.prettier-vscode",
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "github.copilot",
+        "anthropic.claude-code",
+        "eamodio.gitlens",
+        "ms-python.debugpy",
+        "ms-toolsai.jupyter",
+        "formulahendry.auto-complete-tag",
+        "ecmel.vscode-html-css",
+        "ms-vscode.vscode-typescript-next",
+        "christian-kohler.path-intellisense",
+        "christian-kohler.npm-intellisense",
+        "github.copilot-chat",
+        "mechatroner.rainbow-csv",
+        "ms-python.black-formatter",
+        "ritwickdey.liveserver",
+        "ms-vscode-remote.remote-containers"
+      ]
+    }
+  }
+}
