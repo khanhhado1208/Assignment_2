@@ -1,0 +1,36 @@
+# Compiled binaries
+render/render
+render/render_ref
+render/render_ref_x86
+saxpy/saxpy
+
+# Object files
+*.o
+*.a
+*.so
+
+# CUDA intermediate files
+*.ptx
+*.cubin
+*.fatbin
+
+# Output images
+*.ppm
+*.png
+
+# Build artifacts
+*.d
+
+# Editor/IDE
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Submission archive
+*.tar
+*.tar.gz
+*.zip
