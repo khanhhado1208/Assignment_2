@@ -316,9 +316,11 @@ __global__ void kernelAdvanceSnowflake() {
 // given a pixel and a circle, determines the contribution to the
 // pixel from the circle.  Update of the image is done in this
 // function.  Called by kernelRenderCircles()
+template <bool isSnowFlakes>
 __device__ __inline__ void shadePixel(int circleIndex, float2 pixelCenter,
-                                      float3 p, float4 *imagePtr) {
+                                      float4 *imagePtr) {
 
+    float3 p = *(float3 *)(&cuConstRendererParams.position[3 * circleIndex]);
     float diffX = p.x - pixelCenter.x;
     float diffY = p.y - pixelCenter.y;
     float pixelDist = diffX * diffX + diffY * diffY;
@@ -334,15 +336,7 @@ __device__ __inline__ void shadePixel(int circleIndex, float2 pixelCenter,
     float alpha;
 
     // there is a non-zero contribution.  Now compute the shading value
-
-    // suggestion: This conditional is in the inner loop.  Although it
-    // will evaluate the same for all threads, there is overhead in
-    // setting up the lane masks etc to implement the conditional.  It
-    // would be wise to perform this logic outside of the loop next in
-    // kernelRenderCircles.  (If feeling good about yourself, you
-    // could use some specialized template magic).
-    if (cuConstRendererParams.sceneName == SNOWFLAKES ||
-        cuConstRendererParams.sceneName == SNOWFLAKES_SINGLE_FRAME) {
+    if (isSnowFlakes) {
 
         const float kCircleMaxAlpha = .5f;
         const float falloffScale = 4.f;
@@ -381,62 +375,7 @@ __device__ __inline__ void shadePixel(int circleIndex, float2 pixelCenter,
     // END SHOULD-BE-ATOMIC REGION
 }
 
-// kernelRenderCircles -- (CUDA device code)
-//
-// Each thread renders a circle.  Since there is no protection to
-// ensure order of update or mutual exclusion on the output image, the
-// resulting image will be incorrect.
-__global__ void kernelRenderCircles() {
-
-    int index = blockIdx.x * blockDim.x + threadIdx.x;
-
-    if (index >= cuConstRendererParams.numCircles)
-        return;
-
-    int index3 = 3 * index;
-
-    // read position and radius
-    float3 p = *(float3 *)(&cuConstRendererParams.position[index3]);
-    float rad = cuConstRendererParams.radius[index];
-
-    // compute the bounding box of the circle. The bound is in integer
-    // screen coordinates, so it's clamped to the edges of the screen.
-    short imageWidth = cuConstRendererParams.imageWidth;
-    short imageHeight = cuConstRendererParams.imageHeight;
-    short minX = static_cast<short>(imageWidth * (p.x - rad));
-    short maxX = static_cast<short>(imageWidth * (p.x + rad)) + 1;
-    short minY = static_cast<short>(imageHeight * (p.y - rad));
-    short maxY = static_cast<short>(imageHeight * (p.y + rad)) + 1;
-
-    // a bunch of clamps.  Is there a CUDA built-in for this?
-    short screenMinX =
-        (minX > 0) ? ((minX < imageWidth) ? minX : imageWidth) : 0;
-    short screenMaxX =
-        (maxX > 0) ? ((maxX < imageWidth) ? maxX : imageWidth) : 0;
-    short screenMinY =
-        (minY > 0) ? ((minY < imageHeight) ? minY : imageHeight) : 0;
-    short screenMaxY =
-        (maxY > 0) ? ((maxY < imageHeight) ? maxY : imageHeight) : 0;
-
-    float invWidth = 1.f / imageWidth;
-    float invHeight = 1.f / imageHeight;
-
-    // for all pixels in the bonding box
-    for (int pixelY = screenMinY; pixelY < screenMaxY; pixelY++) {
-        float4 *imgPtr =
-            (float4 *)(&cuConstRendererParams
-                            .imageData[4 * (pixelY * imageWidth + screenMinX)]);
-        for (int pixelX = screenMinX; pixelX < screenMaxX; pixelX++) {
-            float2 pixelCenterNorm =
-                make_float2(invWidth * (static_cast<float>(pixelX) + 0.5f),
-                            invHeight * (static_cast<float>(pixelY) + 0.5f));
-            shadePixel(index, pixelCenterNorm, p, imgPtr);
-            imgPtr++;
-        }
-    }
-}
-
-__global__ void kernelRenderCirclesTiled() {
+template <bool isSnowFlakes> __global__ void kernelRenderCirclesTiled() {
     int linearThreadIdx = threadIdx.y * blockDim.x + threadIdx.x;
 
     int imageWidth = cuConstRendererParams.imageWidth;
@@ -477,7 +416,7 @@ __global__ void kernelRenderCirclesTiled() {
     __shared__ uint prefixSumInput[SCAN_BLOCK_DIM];
     __shared__ uint prefixSumOutput[SCAN_BLOCK_DIM];
     __shared__ uint prefixSumScratch[2 * SCAN_BLOCK_DIM];
-    __shared__ uint circleList[SCAN_BLOCK_DIM];
+    uint *circleList = prefixSumScratch;
 
     // Process all circles in chunks
     for (int chunkIdx = 0; chunkIdx < circleCount; chunkIdx += SCAN_BLOCK_DIM) {
@@ -514,9 +453,8 @@ __global__ void kernelRenderCirclesTiled() {
 
         // Each thread applies the circles to its own pixel
         for (int i = 0; i < circleInTileCount; i++) {
-            int ci = circleList[i];
-            float3 p = *(float3 *)(&cuConstRendererParams.position[3 * ci]);
-            shadePixel(circleList[i], pixelCenterNorm, p, &pixelColor);
+            shadePixel<isSnowFlakes>(circleList[i], pixelCenterNorm,
+                                     &pixelColor);
         }
     }
 
@@ -734,6 +672,10 @@ void CudaRenderer::render() {
     dim3 gridDim((image->width + blockDim.x - 1) / blockDim.x,
                  (image->height + blockDim.y - 1) / blockDim.y);
 
-    kernelRenderCirclesTiled<<<gridDim, blockDim>>>();
+    if (sceneName == SNOWFLAKES || sceneName == SNOWFLAKES_SINGLE_FRAME) {
+        kernelRenderCirclesTiled<true><<<gridDim, blockDim>>>();
+    } else {
+        kernelRenderCirclesTiled<false><<<gridDim, blockDim>>>();
+    }
     cudaDeviceSynchronize();
 }
